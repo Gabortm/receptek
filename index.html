@@ -1,0 +1,1521 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Családi Recepttár</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Playfair Display -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            serif: ['Playfair Display', 'serif'],
+          },
+          colors: {
+            brand: {
+              50: '#fdf8f6',
+              100: '#f2e8e5',
+              200: '#eaddd7',
+              300: '#e0cec7',
+              400: '#d2bab0',
+              500: '#bfa094',
+              600: '#a18072',
+              700: '#977669',
+              800: '#846358',
+              900: '#43302b',
+            },
+            terracotta: {
+              50: '#fff6f3',
+              100: '#ffebe4',
+              500: '#e06d53',
+              600: '#c8543b',
+              700: '#a6412b',
+            },
+            sage: {
+              50: '#f4f7f4',
+              100: '#e3ebe3',
+              600: '#4f6d52',
+              700: '#3f5741',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar for clean kitchen tablet feel */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #fdf8f6;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d2bab0;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #a18072;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-brand-50 text-brand-900 font-sans antialiased min-h-screen flex flex-col selection:bg-terracotta-500 selection:text-white">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-brand-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3">
+      
+      <!-- Brand Logo & Title -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-terracotta-500 to-terracotta-700 text-white flex items-center justify-center shadow-md shadow-terracotta-500/20 shrink-0">
+          <i data-lucide="chef-hat" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h1 id="app-title" class="font-serif text-xl sm:text-2xl font-bold text-brand-900 tracking-tight leading-none">
+            Családi Recepttár
+          </h1>
+          <div class="flex items-center gap-1.5 mt-1">
+            <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="sync-status" class="text-xs font-medium text-brand-600">Kapcsolódás...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Controls: Language Switcher, Backup Menu, Add Recipe Button -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        
+        <!-- Multilingual Switcher -->
+        <div class="flex items-center bg-brand-100 p-1 rounded-xl border border-brand-200" role="group" aria-label="Language switcher">
+          <button onclick="setLanguage('hu')" id="lang-hu" class="px-2 py-1 text-xs font-bold rounded-lg transition-all">HU</button>
+          <button onclick="setLanguage('en')" id="lang-en" class="px-2 py-1 text-xs font-bold rounded-lg transition-all">EN</button>
+          <button onclick="setLanguage('pt')" id="lang-pt" class="px-2 py-1 text-xs font-bold rounded-lg transition-all">PT</button>
+        </div>
+
+        <!-- Backup Dropdown / Buttons -->
+        <div class="relative">
+          <button onclick="toggleBackupMenu()" id="btn-backup-menu" class="p-2.5 rounded-xl bg-brand-100 hover:bg-brand-200 text-brand-800 transition-colors border border-brand-200" title="Biztonsági mentés">
+            <i data-lucide="database" class="w-5 h-5"></i>
+          </button>
+          <div id="backup-dropdown" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-brand-200 py-2 z-50">
+            <button onclick="exportRecipesJSON()" class="w-full px-4 py-2.5 text-left text-sm font-medium text-brand-800 hover:bg-brand-50 flex items-center gap-2.5">
+              <i data-lucide="download" class="w-4 h-4 text-terracotta-600"></i>
+              <span id="label-export">JSON Exportálás</span>
+            </button>
+            <label class="w-full px-4 py-2.5 text-left text-sm font-medium text-brand-800 hover:bg-brand-50 flex items-center gap-2.5 cursor-pointer">
+              <i data-lucide="upload" class="w-4 h-4 text-sage-600"></i>
+              <span id="label-import">JSON Importálás</span>
+              <input type="file" id="import-file-input" accept=".json" class="hidden" onchange="importRecipesJSON(event)">
+            </label>
+          </div>
+        </div>
+
+        <!-- Add Recipe CTA -->
+        <button onclick="openRecipeForm()" class="flex items-center gap-2 bg-terracotta-600 hover:bg-terracotta-700 active:scale-[0.98] text-white font-semibold px-3.5 sm:px-5 py-2.5 rounded-xl shadow-md shadow-terracotta-600/20 transition-all">
+          <i data-lucide="plus" class="w-5 h-5"></i>
+          <span id="btn-new-recipe" class="hidden sm:inline">Új recept</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+    
+    <!-- Search & Category Filter Bar -->
+    <section class="mb-8 space-y-4">
+      <!-- Search Input -->
+      <div class="relative max-w-2xl">
+        <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-brand-500">
+          <i data-lucide="search" class="w-5 h-5"></i>
+        </div>
+        <input 
+          type="text" 
+          id="search-input" 
+          oninput="handleSearch(this.value)"
+          placeholder="Keresés recept neve vagy hozzávaló alapján..." 
+          class="w-full pl-11 pr-10 py-3.5 bg-white border border-brand-200 rounded-2xl text-brand-900 placeholder-brand-400 focus:outline-none focus:ring-2 focus:ring-terracotta-500/40 focus:border-terracotta-500 shadow-sm transition-all text-base"
+        >
+        <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute inset-y-0 right-0 pr-3.5 flex items-center text-brand-400 hover:text-brand-700">
+          <i data-lucide="x-circle" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Category Filter Pills -->
+      <div id="category-pills" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </section>
+
+    <!-- Loading State -->
+    <div id="loading-state" class="flex flex-col items-center justify-center py-20 text-center">
+      <div class="w-12 h-12 border-4 border-brand-200 border-t-terracotta-600 rounded-full animate-spin mb-4"></div>
+      <p id="loading-text" class="text-brand-600 font-medium">Receptek betöltése a családi felhőből...</p>
+    </div>
+
+    <!-- Empty State -->
+    <div id="empty-state" class="hidden flex-col items-center justify-center py-16 px-4 text-center bg-white rounded-3xl border border-brand-200/80 shadow-sm">
+      <div class="w-16 h-16 rounded-2xl bg-brand-100 text-terracotta-600 flex items-center justify-center mb-4">
+        <i data-lucide="utensils-crossed" class="w-8 h-8"></i>
+      </div>
+      <h2 id="empty-title" class="font-serif text-2xl font-bold text-brand-900 mb-2">Még nincsenek receptek</h2>
+      <p id="empty-desc" class="text-brand-600 max-w-md mb-6">Add hozzá az első családi kedvencet, hogy mindenki láthassa és elkészíthesse!</p>
+      <button onclick="openRecipeForm()" class="inline-flex items-center gap-2 bg-terracotta-600 hover:bg-terracotta-700 text-white font-semibold px-6 py-3 rounded-xl shadow-md transition-all">
+        <i data-lucide="plus" class="w-5 h-5"></i>
+        <span id="empty-cta">Első recept hozzáadása</span>
+      </button>
+    </div>
+
+    <!-- Recipes Grid -->
+    <div id="recipes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <!-- Recipe Cards injected here -->
+    </div>
+
+  </main>
+
+  <!-- RECIPE VIEW MODAL (Kitchen Reading & Portion Scaler Mode) -->
+  <div id="view-modal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-brand-900/60 backdrop-blur-sm p-2 sm:p-4 md:p-6">
+    <div class="min-h-full flex items-center justify-center">
+      <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-brand-200 overflow-hidden my-4 relative animate-in fade-in zoom-in-95 duration-200">
+        
+        <!-- Top Image Banner & Floating Actions -->
+        <div class="relative h-56 sm:h-72 md:h-80 bg-brand-100">
+          <img id="view-image" src="" alt="" class="w-full h-full object-cover">
+          <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent"></div>
+          
+          <!-- Close Button -->
+          <button onclick="closeViewModal()" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-brand-900 flex items-center justify-center shadow-lg transition-transform active:scale-95">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+
+          <!-- Edit & Delete Action Pills -->
+          <div class="absolute top-4 left-4 flex items-center gap-2">
+            <button onclick="editCurrentRecipe()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/90 hover:bg-white text-brand-900 text-sm font-semibold shadow-lg transition-all">
+              <i data-lucide="edit-3" class="w-4 h-4 text-terracotta-600"></i>
+              <span id="view-edit-label">Szerkesztés</span>
+            </button>
+            <button onclick="confirmDeleteCurrentRecipe()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/90 hover:bg-red-50 text-red-600 text-sm font-semibold shadow-lg transition-all">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <span id="view-delete-label" class="hidden sm:inline">Törlés</span>
+            </button>
+          </div>
+
+          <!-- Title & Metadata Overlay -->
+          <div class="absolute bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 text-white">
+            <div class="flex flex-wrap items-center gap-2 mb-2">
+              <span id="view-category-badge" class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-terracotta-600 text-white shadow-sm">
+                Főétel
+              </span>
+              <span id="view-author-badge" class="hidden px-3 py-1 rounded-full text-xs font-medium bg-black/40 backdrop-blur-md text-white/95 flex items-center gap-1">
+                <i data-lucide="user" class="w-3.5 h-3.5"></i>
+                <span id="view-author-text"></span>
+              </span>
+            </div>
+            <h2 id="view-title" class="font-serif text-2xl sm:text-4xl font-bold leading-tight drop-shadow-sm"></h2>
+          </div>
+        </div>
+
+        <!-- Quick Stats & Interactive Portion Scaler Bar -->
+        <div class="bg-brand-50 border-b border-brand-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-6">
+            <div class="flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-xl bg-white border border-brand-200 flex items-center justify-center text-terracotta-600">
+                <i data-lucide="clock" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <p id="view-time-label" class="text-xs font-medium text-brand-500">Elkészítési idő</p>
+                <p id="view-time-value" class="text-sm font-bold text-brand-900">45 perc</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Portion Scaler -->
+          <div class="flex items-center gap-3 bg-white px-4 py-2 rounded-2xl border border-brand-200 shadow-sm">
+            <span id="view-servings-label" class="text-sm font-semibold text-brand-700">Adagok:</span>
+            <div class="flex items-center gap-1.5">
+              <button onclick="adjustServings(-1)" class="w-8 h-8 rounded-xl bg-brand-100 hover:bg-brand-200 active:scale-95 text-brand-900 font-bold flex items-center justify-center transition-colors" aria-label="Decrease servings">
+                <i data-lucide="minus" class="w-4 h-4"></i>
+              </button>
+              <input 
+                type="number" 
+                id="view-servings-input" 
+                min="1" 
+                max="100" 
+                value="4" 
+                onchange="setCustomServings(this.value)"
+                class="w-12 text-center font-bold text-base text-terracotta-700 bg-transparent focus:outline-none focus:ring-2 focus:ring-terracotta-500/30 rounded-lg"
+              >
+              <button onclick="adjustServings(1)" class="w-8 h-8 rounded-xl bg-brand-100 hover:bg-brand-200 active:scale-95 text-brand-900 font-bold flex items-center justify-center transition-colors" aria-label="Increase servings">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <button id="reset-servings-btn" onclick="resetServings()" class="hidden text-xs font-semibold text-terracotta-600 hover:underline ml-1">
+              ↺
+            </button>
+          </div>
+        </div>
+
+        <!-- Ingredients & Instructions Body -->
+        <div class="p-4 sm:p-6 md:p-8 grid grid-cols-1 md:grid-cols-12 gap-8">
+          
+          <!-- Ingredients Column -->
+          <div class="md:col-span-5 bg-brand-50/70 rounded-2xl p-5 border border-brand-200/80 h-fit">
+            <h3 id="view-ingredients-heading" class="font-serif text-xl font-bold text-brand-900 mb-4 flex items-center gap-2">
+              <i data-lucide="shopping-basket" class="w-5 h-5 text-terracotta-600"></i>
+              <span>Hozzávalók</span>
+            </h3>
+            <ul id="view-ingredients-list" class="space-y-2.5">
+              <!-- Scaled ingredients injected here -->
+            </ul>
+          </div>
+
+          <!-- Instructions Column -->
+          <div class="md:col-span-7">
+            <h3 id="view-steps-heading" class="font-serif text-xl font-bold text-brand-900 mb-4 flex items-center gap-2">
+              <i data-lucide="list-ordered" class="w-5 h-5 text-sage-600"></i>
+              <span>Elkészítés lépései</span>
+            </h3>
+            <ol id="view-steps-list" class="space-y-4">
+              <!-- Steps injected here -->
+            </ol>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CREATE / EDIT RECIPE MODAL -->
+  <div id="form-modal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-brand-900/60 backdrop-blur-sm p-2 sm:p-4">
+    <div class="min-h-full flex items-center justify-center">
+      <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-brand-200 overflow-hidden my-4">
+        
+        <!-- Modal Header -->
+        <div class="px-6 py-4 bg-brand-50 border-b border-brand-200 flex items-center justify-between">
+          <h2 id="form-modal-title" class="font-serif text-xl sm:text-2xl font-bold text-brand-900">Új recept hozzáadása</h2>
+          <button onclick="closeFormModal()" class="w-9 h-9 rounded-full bg-white hover:bg-brand-100 text-brand-700 flex items-center justify-center border border-brand-200">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Form Body -->
+        <form id="recipe-form" onsubmit="handleSaveRecipe(event)" class="p-6 space-y-6 max-h-[82vh] overflow-y-auto">
+          <input type="hidden" id="form-recipe-id">
+
+          <!-- Title & Category Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="sm:col-span-2">
+              <label id="lbl-title" for="form-title" class="block text-sm font-semibold text-brand-800 mb-1.5">Recept neve *</label>
+              <input type="text" id="form-title" required placeholder="pl. Nagyi húslevese" class="w-full px-4 py-2.5 rounded-xl border border-brand-300 focus:outline-none focus:ring-2 focus:ring-terracotta-500/40 focus:border-terracotta-500">
+            </div>
+            <div>
+              <label id="lbl-category" for="form-category" class="block text-sm font-semibold text-brand-800 mb-1.5">Kategória *</label>
+              <select id="form-category" class="w-full px-4 py-2.5 rounded-xl border border-brand-300 bg-white focus:outline-none focus:ring-2 focus:ring-terracotta-500/40 focus:border-terracotta-500">
+                <!-- Options populated dynamically -->
+              </select>
+            </div>
+          </div>
+
+          <!-- Prep Time, Servings & Author Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label id="lbl-preptime" for="form-preptime" class="block text-sm font-semibold text-brand-800 mb-1.5">Elkészítési idő *</label>
+              <input type="text" id="form-preptime" required placeholder="pl. 45 perc" class="w-full px-4 py-2.5 rounded-xl border border-brand-300 focus:outline-none focus:ring-2 focus:ring-terracotta-500/40 focus:border-terracotta-500">
+            </div>
+            <div>
+              <label id="lbl-servings" for="form-servings" class="block text-sm font-semibold text-brand-800 mb-1.5">Alap adag (fő) *</label>
+              <input type="number" id="form-servings" min="1" max="100" value="4" required class="w-full px-4 py-2.5 rounded-xl border border-brand-300 focus:outline-none focus:ring-2 focus:ring-terracotta-500/40 focus:border-terracotta-500">
+            </div>
+            <div>
+              <label id="lbl-author" for="form-author" class="block text-sm font-semibold text-brand-800 mb-1.5">Beküldő neve (opcionális)</label>
+              <input type="text" id="form-author" placeholder="pl. Anya, Peti" class="w-full px-4 py-2.5 rounded-xl border border-brand-300 focus:outline-none focus:ring-2 focus:ring-terracotta-500/40 focus:border-terracotta-500">
+            </div>
+          </div>
+
+          <!-- Photo Upload or URL Section -->
+          <div class="bg-brand-50 p-4 rounded-2xl border border-brand-200 space-y-3">
+            <label id="lbl-photo" class="block text-sm font-semibold text-brand-800">Étel fotója (opcionális)</label>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+              <div class="sm:col-span-8 space-y-2.5">
+                <!-- File Upload Button -->
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-brand-100 text-brand-800 text-sm font-semibold border border-brand-300 cursor-pointer shadow-sm transition-colors">
+                    <i data-lucide="camera" class="w-4 h-4 text-terracotta-600"></i>
+                    <span id="lbl-upload-btn">Fotó feltöltése eszközről</span>
+                    <input type="file" id="form-image-file" accept="image/*" class="hidden" onchange="handleImageFileUpload(event)">
+                  </label>
+                  <button type="button" id="btn-clear-image" onclick="clearFormImage()" class="hidden text-xs font-semibold text-red-600 hover:underline px-2 py-1">
+                    Kép törlése
+                  </button>
+                </div>
+                <!-- Or Image URL -->
+                <input type="url" id="form-image-url" oninput="handleImageUrlInput(this.value)" placeholder="Vagy illessz be egy kép URL-t (https://...)" class="w-full px-3.5 py-2 text-sm rounded-xl border border-brand-300 bg-white focus:outline-none focus:ring-2 focus:ring-terracotta-500/40">
+              </div>
+              <!-- Live Preview Thumbnail -->
+              <div class="sm:col-span-4">
+                <div class="w-full h-28 rounded-xl bg-brand-200/60 border border-brand-300 overflow-hidden flex items-center justify-center relative">
+                  <img id="form-image-preview" src="" alt="Preview" class="hidden w-full h-full object-cover">
+                  <div id="form-image-placeholder" class="text-center p-2 text-brand-500">
+                    <i data-lucide="image" class="w-6 h-6 mx-auto mb-1 opacity-60"></i>
+                    <span id="lbl-preview-hint" class="text-xs block">Előnézet</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dynamic Ingredients List -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <label id="lbl-ingredients" class="block text-sm font-semibold text-brand-800">Hozzávalók *</label>
+              <button type="button" onclick="addIngredientRow()" class="inline-flex items-center gap-1 text-xs font-bold text-terracotta-600 hover:text-terracotta-700 bg-terracotta-50 px-3 py-1.5 rounded-lg border border-terracotta-200">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span id="btn-add-ingredient">Hozzávaló sor</span>
+              </button>
+            </div>
+            <div id="form-ingredients-container" class="space-y-2">
+              <!-- Ingredient rows added here -->
+            </div>
+          </div>
+
+          <!-- Step-by-step Instructions -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <label id="lbl-steps" class="block text-sm font-semibold text-brand-800">Elkészítés lépései *</label>
+              <button type="button" onclick="addStepRow()" class="inline-flex items-center gap-1 text-xs font-bold text-sage-700 hover:text-sage-800 bg-sage-50 px-3 py-1.5 rounded-lg border border-sage-200">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span id="btn-add-step">Új lépés</span>
+              </button>
+            </div>
+            <div id="form-steps-container" class="space-y-2.5">
+              <!-- Step rows added here -->
+            </div>
+          </div>
+
+          <!-- Form Footer Actions -->
+          <div class="pt-4 border-t border-brand-200 flex items-center justify-end gap-3">
+            <button type="button" onclick="closeFormModal()" id="btn-cancel-form" class="px-5 py-2.5 rounded-xl font-semibold text-brand-700 hover:bg-brand-100 transition-colors">
+              Mégse
+            </button>
+            <button type="submit" id="btn-save-recipe" class="px-6 py-2.5 rounded-xl font-semibold bg-terracotta-600 hover:bg-terracotta-700 text-white shadow-md shadow-terracotta-600/20 flex items-center gap-2 transition-all">
+              <i data-lucide="check" class="w-4 h-4"></i>
+              <span id="lbl-save-btn">Recept mentése</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOM DELETE CONFIRMATION MODAL (No browser confirm()!) -->
+  <div id="delete-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-brand-900/60 backdrop-blur-sm p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl border border-brand-200 text-center">
+      <div class="w-14 h-14 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4">
+        <i data-lucide="alert-triangle" class="w-7 h-7"></i>
+      </div>
+      <h3 id="delete-modal-title" class="font-serif text-xl font-bold text-brand-900 mb-2">Recept törlése?</h3>
+      <p id="delete-modal-desc" class="text-sm text-brand-600 mb-6">Biztosan törölni szeretnéd ezt a receptet a közös családi gyűjteményből? Ez a művelet nem vonható vissza.</p>
+      <div class="flex items-center justify-center gap-3">
+        <button onclick="closeDeleteModal()" id="btn-cancel-delete" class="flex-1 py-2.5 px-4 rounded-xl font-semibold bg-brand-100 hover:bg-brand-200 text-brand-800 transition-colors">
+          Mégse
+        </button>
+        <button onclick="executeDeleteRecipe()" id="btn-confirm-delete" class="flex-1 py-2.5 px-4 rounded-xl font-semibold bg-red-600 hover:bg-red-700 text-white shadow-md transition-colors">
+          Igen, törlés
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION BANNER -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Firebase & Application Logic -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // --- 1. MULTILINGUAL DICTIONARY (HU, EN, PT-BR) ---
+    const TRANSLATIONS = {
+      hu: {
+        appTitle: "Családi Recepttár",
+        syncConnecting: "Kapcsolódás...",
+        syncOnline: "Élő családi szinkronizáció",
+        syncOffline: "Kapcsolati hiba",
+        newRecipe: "Új recept",
+        searchPlaceholder: "Keresés recept neve vagy hozzávaló alapján...",
+        loadingText: "Receptek betöltése a családi felhőből...",
+        emptyTitle: "Még nincsenek receptek",
+        emptyDesc: "Add hozzá az első családi kedvencet, hogy mindenki láthassa és elkészíthesse!",
+        emptyCta: "Első recept hozzáadása",
+        noResultsTitle: "Nincs találat",
+        noResultsDesc: "Próbálj meg más keresőszót vagy válassz másik kategóriát.",
+        exportJson: "JSON Exportálás",
+        importJson: "JSON Importálás",
+        categories: {
+          all: "Összes",
+          soup: "Leves",
+          main: "Főétel",
+          dessert: "Desszert",
+          bakery: "Péksütemény",
+          other: "Egyéb"
+        },
+        edit: "Szerkesztés",
+        delete: "Törlés",
+        prepTimeLabel: "Elkészítési idő",
+        servingsLabel: "Adagok:",
+        portionsUnit: "adag",
+        ingredientsHeading: "Hozzávalók",
+        stepsHeading: "Elkészítés lépései",
+        formAddTitle: "Új recept hozzáadása",
+        formEditTitle: "Recept szerkesztése",
+        lblTitle: "Recept neve *",
+        phTitle: "pl. Nagyi húslevese",
+        lblCategory: "Kategória *",
+        lblPreptime: "Elkészítési idő *",
+        phPreptime: "pl. 45 perc",
+        lblServings: "Alap adag (fő) *",
+        lblAuthor: "Beküldő neve (opcionális)",
+        phAuthor: "pl. Anya, Peti",
+        lblPhoto: "Étel fotója (opcionális)",
+        lblUploadBtn: "Fotó feltöltése eszközről",
+        lblClearImage: "Kép törlése",
+        phImageUrl: "Vagy illessz be egy kép URL-t (https://...)",
+        lblPreviewHint: "Előnézet",
+        lblIngredients: "Hozzávalók *",
+        btnAddIngredient: "Hozzávaló sor",
+        phAmount: "Menny.",
+        phUnit: "Egység (pl. g, ek)",
+        phIngName: "Hozzávaló neve (pl. liszt)",
+        lblSteps: "Elkészítés lépései *",
+        btnAddStep: "Új lépés",
+        phStep: "Írd le ezt a lépést...",
+        btnCancel: "Mégse",
+        btnSave: "Recept mentése",
+        deleteTitle: "Recept törlése?",
+        deleteDesc: "Biztosan törölni szeretnéd ezt a receptet a közös családi gyűjteményből? Ez a művelet nem vonható vissza.",
+        btnConfirmDelete: "Igen, törlés",
+        toastSaved: "Recept sikeresen mentve a családi felhőbe!",
+        toastDeleted: "Recept törölve.",
+        toastExported: "Biztonsági mentés (JSON) letöltve!",
+        toastImported: "Receptek sikeresen importálva!",
+        toastError: "Hiba történt a művelet során."
+      },
+      en: {
+        appTitle: "Family Recipe Book",
+        syncConnecting: "Connecting...",
+        syncOnline: "Live family sync active",
+        syncOffline: "Connection issue",
+        newRecipe: "New Recipe",
+        searchPlaceholder: "Search by recipe title or ingredient...",
+        loadingText: "Loading recipes from family cloud...",
+        emptyTitle: "No recipes yet",
+        emptyDesc: "Add your first family favorite so everyone can see and cook it!",
+        emptyCta: "Add first recipe",
+        noResultsTitle: "No matching recipes",
+        noResultsDesc: "Try a different search term or clear your category filter.",
+        exportJson: "Export JSON",
+        importJson: "Import JSON",
+        categories: {
+          all: "All",
+          soup: "Soup",
+          main: "Main Course",
+          dessert: "Dessert",
+          bakery: "Bakery",
+          other: "Other"
+        },
+        edit: "Edit",
+        delete: "Delete",
+        prepTimeLabel: "Prep time",
+        servingsLabel: "Servings:",
+        portionsUnit: "servings",
+        ingredientsHeading: "Ingredients",
+        stepsHeading: "Instructions",
+        formAddTitle: "Add New Recipe",
+        formEditTitle: "Edit Recipe",
+        lblTitle: "Recipe Title *",
+        phTitle: "e.g. Grandma's Chicken Soup",
+        lblCategory: "Category *",
+        lblPreptime: "Prep Time *",
+        phPreptime: "e.g. 45 mins",
+        lblServings: "Base Servings *",
+        lblAuthor: "Author Name (optional)",
+        phAuthor: "e.g. Mom, Peter",
+        lblPhoto: "Dish Photo (optional)",
+        lblUploadBtn: "Upload photo from device",
+        lblClearImage: "Remove photo",
+        phImageUrl: "Or paste an image URL (https://...)",
+        lblPreviewHint: "Preview",
+        lblIngredients: "Ingredients *",
+        btnAddIngredient: "Add ingredient",
+        phAmount: "Qty",
+        phUnit: "Unit (g, tbsp)",
+        phIngName: "Ingredient name (e.g. flour)",
+        lblSteps: "Step-by-step Instructions *",
+        btnAddStep: "Add step",
+        phStep: "Describe this step...",
+        btnCancel: "Cancel",
+        btnSave: "Save Recipe",
+        deleteTitle: "Delete recipe?",
+        deleteDesc: "Are you sure you want to delete this recipe from the shared family collection? This cannot be undone.",
+        btnConfirmDelete: "Yes, delete",
+        toastSaved: "Recipe saved to family cloud!",
+        toastDeleted: "Recipe deleted.",
+        toastExported: "JSON backup downloaded!",
+        toastImported: "Recipes imported successfully!",
+        toastError: "An error occurred."
+      },
+      pt: {
+        appTitle: "Livro de Receitas da Família",
+        syncConnecting: "Conectando...",
+        syncOnline: "Sincronização familiar ativa",
+        syncOffline: "Erro de conexão",
+        newRecipe: "Nova Receita",
+        searchPlaceholder: "Buscar por nome da receita ou ingrediente...",
+        loadingText: "Carregando receitas da nuvem da família...",
+        emptyTitle: "Nenhuma receita ainda",
+        emptyDesc: "Adicione a primeira receita favorita da família para que todos possam ver e preparar!",
+        emptyCta: "Adicionar primeira receita",
+        noResultsTitle: "Nenhuma receita encontrada",
+        noResultsDesc: "Tente outro termo de busca ou mude o filtro de categoria.",
+        exportJson: "Exportar JSON",
+        importJson: "Importar JSON",
+        categories: {
+          all: "Todas",
+          soup: "Sopa",
+          main: "Prato Principal",
+          dessert: "Sobremesa",
+          bakery: "Padaria",
+          other: "Outro"
+        },
+        edit: "Editar",
+        delete: "Excluir",
+        prepTimeLabel: "Tempo de preparo",
+        servingsLabel: "Porções:",
+        portionsUnit: "porções",
+        ingredientsHeading: "Ingredientes",
+        stepsHeading: "Modo de Preparo",
+        formAddTitle: "Adicionar Nova Receita",
+        formEditTitle: "Editar Receita",
+        lblTitle: "Nome da Receita *",
+        phTitle: "ex. Canja da Vovó",
+        lblCategory: "Categoria *",
+        lblPreptime: "Tempo de Preparo *",
+        phPreptime: "ex. 45 min",
+        lblServings: "Porções Base *",
+        lblAuthor: "Nome do Autor (opcional)",
+        phAuthor: "ex. Mãe, Pedro",
+        lblPhoto: "Foto do Prato (opcional)",
+        lblUploadBtn: "Enviar foto do dispositivo",
+        lblClearImage: "Remover foto",
+        phImageUrl: "Ou cole a URL de uma imagem (https://...)",
+        lblPreviewHint: "Prévia",
+        lblIngredients: "Ingredientes *",
+        btnAddIngredient: "Adicionar ingrediente",
+        phAmount: "Qtd",
+        phUnit: "Unid. (g, xíc)",
+        phIngName: "Nome do ingrediente (ex. farinha)",
+        lblSteps: "Passo a passo *",
+        btnAddStep: "Adicionar passo",
+        phStep: "Descreva este passo...",
+        btnCancel: "Cancelar",
+        btnSave: "Salvar Receita",
+        deleteTitle: "Excluir receita?",
+        deleteDesc: "Tem certeza de que deseja excluir esta receita da coleção compartilhada da família? Esta ação não pode ser desfeita.",
+        btnConfirmDelete: "Sim, excluir",
+        toastSaved: "Receita salva na nuvem da família!",
+        toastDeleted: "Receita excluída.",
+        toastExported: "Backup JSON baixado!",
+        toastImported: "Receitas importadas com sucesso!",
+        toastError: "Ocorreu um erro."
+      }
+    };
+
+    // --- 2. APPLICATION STATE ---
+    let currentLang = 'hu';
+    let allRecipes = [];
+    let selectedCategory = 'all';
+    let searchQuery = '';
+    let activeRecipeId = null;
+    let currentScaledServings = 4;
+    let currentFormImageBase64OrUrl = '';
+
+    // Firebase instances
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-family-recipes';
+
+    // Default fallback imagery by category (clean warm gradients/SVGs if no photo uploaded)
+    const CATEGORY_PLACEHOLDERS = {
+      soup: "https://placehold.co/800x500/e06d53/ffffff?text=Leves+%2F+Soup",
+      main: "https://placehold.co/800x500/846358/ffffff?text=F%C5%91%C3%A9tel+%2F+Main",
+      dessert: "https://placehold.co/800x500/c8543b/ffffff?text=Desszert+%2F+Dessert",
+      bakery: "https://placehold.co/800x500/a18072/ffffff?text=P%C3%A9ks%C3%BCtem%C3%A9ny+%2F+Bakery",
+      other: "https://placehold.co/800x500/4f6d52/ffffff?text=Recept+%2F+Recipe"
+    };
+
+    // Seed sample recipes if database is completely empty on first launch
+    const STARTER_RECIPES = [
+      {
+        title: "Nagyi aranyló húslevese",
+        category: "soup",
+        prepTime: "120 perc",
+        servings: 6,
+        author: "Nagyi",
+        image: "",
+        ingredients: [
+          { amount: 1.2, unit: "kg", name: "tyúkhús vagy csirkeaprólék" },
+          { amount: 4, unit: "db", name: "sárgarépa" },
+          { amount: 2, unit: "db", name: "fehérrépa" },
+          { amount: 1, unit: "fej", name: "vöröshagyma" },
+          { amount: 3, unit: "gerezd", name: "fokhagyma" },
+          { amount: 150, unit: "g", name: "cérnametélt" },
+          { amount: 1, unit: "csokor", name: "friss petrezselyem" }
+        ],
+        steps: [
+          "A húst alaposan megmossuk, hideg vízben feltesszük főni, és felforralás után leszedjük a habját.",
+          "Hozzáadjuk a megpucolt, egészben hagyott zöldségeket, a vöröshagymát, fokhagymát és a fűszereket.",
+          "Lassú tűzön, gyöngyözve főzzük legalább 2 órán át, amíg a hús és a zöldségek megpuhulnak.",
+          "Leszűrjük a levest, külön kifőzzük a cérnametéltet, és friss petrezselyemmel tálaljuk."
+        ],
+        createdAt: Date.now() - 100000
+      },
+      {
+        title: "Klasszikus almás pite",
+        category: "dessert",
+        prepTime: "65 perc",
+        servings: 8,
+        author: "Anya",
+        image: "",
+        ingredients: [
+          { amount: 500, unit: "g", name: "finomliszt" },
+          { amount: 250, unit: "g", name: "hideg vaj" },
+          { amount: 150, unit: "g", name: "porcukor" },
+          { amount: 2, unit: "db", name: "tojássárgája" },
+          { amount: 1.5, unit: "kg", name: "savanykás alma" },
+          { amount: 2, unit: "tk", name: "őrölt fahéj" }
+        ],
+        steps: [
+          "A lisztet elmorzsoljuk a hideg vajjal, hozzáadjuk a porcukrot, tojássárgáját és egy csipet sót, majd gyors mozdulatokkal összegyúrjuk.",
+          "A tésztát két részre osztjuk és 30 percre hűtőbe tesszük.",
+          "Az almákat meghámozzuk, lereszeljük, kinyomkodjuk a levét, és összekeverjük a fahéjjal.",
+          "Kinyújtjuk az alsó lapot, ráhalmozzuk az almás tölteléket, befedjük a felső lappal, megkenjük tojással és 180°C-on 35 percig sütjük."
+        ],
+        createdAt: Date.now() - 50000
+      }
+    ];
+
+    // --- 3. FIREBASE INITIALIZATION & REAL-TIME SYNC ---
+    async function initFirebase() {
+      try {
+        if (typeof __firebase_config === 'undefined') {
+          throw new Error("Firebase config missing");
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        // Rule 3: Authenticate BEFORE any Firestore queries
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        currentUser = auth.currentUser;
+        updateSyncIndicator('online');
+        subscribeToSharedRecipes();
+      } catch (err) {
+        console.error("Firebase init error:", err);
+        updateSyncIndicator('offline');
+        document.getElementById('loading-state').classList.add('hidden');
+      }
+    }
+
+    function subscribeToSharedRecipes() {
+      if (!currentUser || !db) return;
+
+      // Rule 1: Strict public shared path so everyone in the family sees & edits the exact same recipes
+      const recipesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'family_recipes');
+
+      // Rule 2: Simple collection query without compound orderBy/where; sort in JS memory
+      onSnapshot(
+        recipesColRef,
+        async (snapshot) => {
+          document.getElementById('loading-state').classList.add('hidden');
+          
+          const loaded = [];
+          snapshot.forEach((docSnap) => {
+            loaded.push({ id: docSnap.id, ...docSnap.data() });
+          });
+
+          // If this is the very first time the family opens the app and it's empty, populate starter recipes
+          if (loaded.length === 0 && !sessionStorage.getItem('seeded_family_recipes')) {
+            sessionStorage.setItem('seeded_family_recipes', 'true');
+            for (const starter of STARTER_RECIPES) {
+              await addDoc(recipesColRef, starter);
+            }
+            return;
+          }
+
+          // Sort newest first in JS memory
+          allRecipes = loaded.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          renderRecipesGrid();
+
+          // If a recipe modal is currently open, refresh its content in real-time if edited by another family member
+          if (activeRecipeId && !document.getElementById('view-modal').classList.contains('hidden')) {
+            const updated = allRecipes.find(r => r.id === activeRecipeId);
+            if (updated) {
+              renderViewModalContent(updated, currentScaledServings);
+            } else {
+              closeViewModal();
+            }
+          }
+        },
+        (error) => {
+          console.error("Firestore snapshot error:", error);
+          updateSyncIndicator('offline');
+          document.getElementById('loading-state').classList.add('hidden');
+        }
+      );
+    }
+
+    function updateSyncIndicator(status) {
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-status');
+      const t = TRANSLATIONS[currentLang];
+
+      if (status === 'online') {
+        dot.className = "w-2 h-2 rounded-full bg-emerald-500";
+        label.textContent = t.syncOnline;
+      } else if (status === 'offline') {
+        dot.className = "w-2 h-2 rounded-full bg-red-500";
+        label.textContent = t.syncOffline;
+      } else {
+        dot.className = "w-2 h-2 rounded-full bg-amber-400 animate-pulse";
+        label.textContent = t.syncConnecting;
+      }
+    }
+
+    // --- 4. MULTILINGUAL UI UPDATER ---
+    window.setLanguage = function(lang) {
+      currentLang = lang;
+      const t = TRANSLATIONS[lang];
+
+      // Update active button styling
+      ['hu', 'en', 'pt'].forEach(code => {
+        const btn = document.getElementById(`lang-${code}`);
+        if (code === lang) {
+          btn.className = "px-2.5 py-1 text-xs font-bold rounded-lg bg-white text-terracotta-700 shadow-sm transition-all";
+        } else {
+          btn.className = "px-2.5 py-1 text-xs font-bold rounded-lg text-brand-600 hover:text-brand-900 transition-all";
+        }
+      });
+
+      // Header & Controls
+      document.getElementById('app-title').textContent = t.appTitle;
+      document.getElementById('btn-new-recipe').textContent = t.newRecipe;
+      document.getElementById('search-input').placeholder = t.searchPlaceholder;
+      document.getElementById('loading-text').textContent = t.loadingText;
+      document.getElementById('label-export').textContent = t.exportJson;
+      document.getElementById('label-import').textContent = t.importJson;
+      updateSyncIndicator(currentUser ? 'online' : 'connecting');
+
+      // View Modal labels
+      document.getElementById('view-edit-label').textContent = t.edit;
+      document.getElementById('view-delete-label').textContent = t.delete;
+      document.getElementById('view-time-label').textContent = t.prepTimeLabel;
+      document.getElementById('view-servings-label').textContent = t.servingsLabel;
+      document.getElementById('view-ingredients-heading').querySelector('span').textContent = t.ingredientsHeading;
+      document.getElementById('view-steps-heading').querySelector('span').textContent = t.stepsHeading;
+
+      // Form Modal labels
+      document.getElementById('lbl-title').textContent = t.lblTitle;
+      document.getElementById('form-title').placeholder = t.phTitle;
+      document.getElementById('lbl-category').textContent = t.lblCategory;
+      document.getElementById('lbl-preptime').textContent = t.lblPreptime;
+      document.getElementById('form-preptime').placeholder = t.phPreptime;
+      document.getElementById('lbl-servings').textContent = t.lblServings;
+      document.getElementById('lbl-author').textContent = t.lblAuthor;
+      document.getElementById('form-author').placeholder = t.phAuthor;
+      document.getElementById('lbl-photo').textContent = t.lblPhoto;
+      document.getElementById('lbl-upload-btn').textContent = t.lblUploadBtn;
+      document.getElementById('btn-clear-image').textContent = t.lblClearImage;
+      document.getElementById('form-image-url').placeholder = t.phImageUrl;
+      document.getElementById('lbl-preview-hint').textContent = t.lblPreviewHint;
+      document.getElementById('lbl-ingredients').textContent = t.lblIngredients;
+      document.getElementById('btn-add-ingredient').textContent = t.btnAddIngredient;
+      document.getElementById('lbl-steps').textContent = t.lblSteps;
+      document.getElementById('btn-add-step').textContent = t.btnAddStep;
+      document.getElementById('btn-cancel-form').textContent = t.btnCancel;
+      document.getElementById('lbl-save-btn').textContent = t.btnSave;
+
+      // Delete Modal labels
+      document.getElementById('delete-modal-title').textContent = t.deleteTitle;
+      document.getElementById('delete-modal-desc').textContent = t.deleteDesc;
+      document.getElementById('btn-cancel-delete').textContent = t.btnCancel;
+      document.getElementById('btn-confirm-delete').textContent = t.btnConfirmDelete;
+
+      // Populate category dropdown & pills
+      renderCategoryPills();
+      populateFormCategories();
+      renderRecipesGrid();
+
+      if (activeRecipeId && !document.getElementById('view-modal').classList.contains('hidden')) {
+        const recipe = allRecipes.find(r => r.id === activeRecipeId);
+        if (recipe) renderViewModalContent(recipe, currentScaledServings);
+      }
+    };
+
+    function renderCategoryPills() {
+      const container = document.getElementById('category-pills');
+      const cats = TRANSLATIONS[currentLang].categories;
+      const keys = ['all', 'soup', 'main', 'dessert', 'bakery', 'other'];
+
+      container.innerHTML = keys.map(key => {
+        const isActive = selectedCategory === key;
+        const activeClasses = isActive
+          ? 'bg-brand-900 text-white shadow-sm'
+          : 'bg-white text-brand-700 hover:bg-brand-100 border border-brand-200';
+        return `
+          <button 
+            onclick="selectCategory('${key}')" 
+            class="px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-all ${activeClasses}">
+            ${cats[key]}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function populateFormCategories() {
+      const select = document.getElementById('form-category');
+      const currentVal = select.value || 'main';
+      const cats = TRANSLATIONS[currentLang].categories;
+      const keys = ['soup', 'main', 'dessert', 'bakery', 'other'];
+
+      select.innerHTML = keys.map(key => `
+        <option value="${key}" ${key === currentVal ? 'selected' : ''}>${cats[key]}</option>
+      `).join('');
+    }
+
+    // --- 5. SEARCH, FILTER & GRID RENDERING ---
+    window.selectCategory = function(catKey) {
+      selectedCategory = catKey;
+      renderCategoryPills();
+      renderRecipesGrid();
+    };
+
+    window.handleSearch = function(val) {
+      searchQuery = val.trim().toLowerCase();
+      const clearBtn = document.getElementById('clear-search-btn');
+      if (searchQuery.length > 0) {
+        clearBtn.classList.remove('hidden');
+      } else {
+        clearBtn.classList.add('hidden');
+      }
+      renderRecipesGrid();
+    };
+
+    window.clearSearch = function() {
+      document.getElementById('search-input').value = '';
+      handleSearch('');
+    };
+
+    function renderRecipesGrid() {
+      const grid = document.getElementById('recipes-grid');
+      const emptyState = document.getElementById('empty-state');
+      const t = TRANSLATIONS[currentLang];
+
+      const filtered = allRecipes.filter(recipe => {
+        const matchesCat = selectedCategory === 'all' || recipe.category === selectedCategory;
+        if (!matchesCat) return false;
+
+        if (!searchQuery) return true;
+        const inTitle = (recipe.title || '').toLowerCase().includes(searchQuery);
+        const inAuthor = (recipe.author || '').toLowerCase().includes(searchQuery);
+        const inIngredients = (recipe.ingredients || []).some(ing => 
+          (ing.name || '').toLowerCase().includes(searchQuery)
+        );
+        return inTitle || inAuthor || inIngredients;
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        emptyState.classList.add('flex');
+        if (allRecipes.length > 0) {
+          document.getElementById('empty-title').textContent = t.noResultsTitle;
+          document.getElementById('empty-desc').textContent = t.noResultsDesc;
+        } else {
+          document.getElementById('empty-title').textContent = t.emptyTitle;
+          document.getElementById('empty-desc').textContent = t.emptyDesc;
+          document.getElementById('empty-cta').textContent = t.emptyCta;
+        }
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      emptyState.classList.remove('flex');
+
+      grid.innerHTML = filtered.map(recipe => {
+        const catLabel = t.categories[recipe.category] || t.categories.other;
+        const imgUrl = recipe.image || CATEGORY_PLACEHOLDERS[recipe.category] || CATEGORY_PLACEHOLDERS.other;
+        const fallbackUrl = CATEGORY_PLACEHOLDERS[recipe.category] || CATEGORY_PLACEHOLDERS.other;
+        const ingCount = (recipe.ingredients || []).length;
+
+        return `
+          <article 
+            onclick="openViewModal('${recipe.id}')" 
+            class="group bg-white rounded-3xl border border-brand-200/90 overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 cursor-pointer flex flex-col">
+            
+            <!-- Card Thumbnail -->
+            <div class="relative h-48 bg-brand-100 overflow-hidden">
+              <img 
+                src="${imgUrl}" 
+                onerror="this.onerror=null;this.src='${fallbackUrl}';" 
+                alt="${escapeHtml(recipe.title)}" 
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              >
+              <div class="absolute top-3 left-3">
+                <span class="px-3 py-1 rounded-full text-xs font-bold bg-white/95 text-brand-900 shadow-sm">
+                  ${catLabel}
+                </span>
+              </div>
+              ${recipe.author ? `
+                <div class="absolute bottom-3 right-3">
+                  <span class="px-2.5 py-1 rounded-full text-xs font-medium bg-black/55 backdrop-blur-sm text-white flex items-center gap-1">
+                    <i data-lucide="user" class="w-3 h-3"></i>
+                    ${escapeHtml(recipe.author)}
+                  </span>
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Card Content -->
+            <div class="p-5 flex-1 flex flex-col justify-between">
+              <div>
+                <h3 class="font-serif text-xl font-bold text-brand-900 group-hover:text-terracotta-600 transition-colors line-clamp-2 mb-2">
+                  ${escapeHtml(recipe.title)}
+                </h3>
+                <p class="text-xs text-brand-500 line-clamp-2 mb-4">
+                  ${(recipe.ingredients || []).slice(0, 4).map(i => escapeHtml(i.name)).join(' • ')}${ingCount > 4 ? '...' : ''}
+                </p>
+              </div>
+
+              <!-- Card Footer Metadata -->
+              <div class="pt-3 border-t border-brand-100 flex items-center justify-between text-xs font-semibold text-brand-600">
+                <span class="flex items-center gap-1.5">
+                  <i data-lucide="clock" class="w-4 h-4 text-terracotta-500"></i>
+                  ${escapeHtml(recipe.prepTime || '-')}
+                </span>
+                <span class="flex items-center gap-1.5">
+                  <i data-lucide="users" class="w-4 h-4 text-sage-600"></i>
+                  ${recipe.servings || 4} ${t.portionsUnit}
+                </span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    // --- 6. VIEW RECIPE MODAL & INTERACTIVE PORTION SCALER ---
+    window.openViewModal = function(recipeId) {
+      const recipe = allRecipes.find(r => r.id === recipeId);
+      if (!recipe) return;
+
+      activeRecipeId = recipeId;
+      currentScaledServings = Number(recipe.servings) || 4;
+      renderViewModalContent(recipe, currentScaledServings);
+
+      document.getElementById('view-modal').classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+    };
+
+    window.closeViewModal = function() {
+      document.getElementById('view-modal').classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+      activeRecipeId = null;
+    };
+
+    function renderViewModalContent(recipe, targetServings) {
+      const t = TRANSLATIONS[currentLang];
+      const baseServings = Number(recipe.servings) || 4;
+      const ratio = targetServings / baseServings;
+
+      const imgEl = document.getElementById('view-image');
+      const fallbackUrl = CATEGORY_PLACEHOLDERS[recipe.category] || CATEGORY_PLACEHOLDERS.other;
+      imgEl.src = recipe.image || fallbackUrl;
+      imgEl.onerror = () => { imgEl.src = fallbackUrl; };
+
+      document.getElementById('view-category-badge').textContent = t.categories[recipe.category] || t.categories.other;
+      
+      const authorBadge = document.getElementById('view-author-badge');
+      if (recipe.author) {
+        authorBadge.classList.remove('hidden');
+        document.getElementById('view-author-text').textContent = recipe.author;
+      } else {
+        authorBadge.classList.add('hidden');
+      }
+
+      document.getElementById('view-title').textContent = recipe.title;
+      document.getElementById('view-time-value').textContent = recipe.prepTime || '-';
+      document.getElementById('view-servings-input').value = targetServings;
+
+      const resetBtn = document.getElementById('reset-servings-btn');
+      if (targetServings !== baseServings) {
+        resetBtn.classList.remove('hidden');
+      } else {
+        resetBtn.classList.add('hidden');
+      }
+
+      // Render scaled ingredients
+      const ingList = document.getElementById('view-ingredients-list');
+      ingList.innerHTML = (recipe.ingredients || []).map(ing => {
+        const rawAmt = parseFloat(ing.amount);
+        let formattedAmt = '';
+        if (!isNaN(rawAmt) && rawAmt > 0) {
+          const scaled = rawAmt * ratio;
+          // Clean formatting: round to max 2 decimals, strip trailing zeros
+          formattedAmt = Number.isInteger(scaled) ? scaled.toString() : parseFloat(scaled.toFixed(2)).toString();
+        } else if (ing.amount) {
+          formattedAmt = escapeHtml(String(ing.amount));
+        }
+
+        return `
+          <li class="flex items-start gap-2.5 text-sm sm:text-base text-brand-900 pb-2 border-b border-brand-200/50 last:border-none">
+            <span class="w-2 h-2 rounded-full bg-terracotta-500 mt-2 shrink-0"></span>
+            <div class="flex-1">
+              ${formattedAmt ? `<span class="font-bold text-terracotta-700">${formattedAmt} ${escapeHtml(ing.unit || '')}</span>` : ''}
+              <span class="font-medium">${escapeHtml(ing.name)}</span>
+            </div>
+          </li>
+        `;
+      }).join('');
+
+      // Render step-by-step instructions
+      const stepsList = document.getElementById('view-steps-list');
+      stepsList.innerHTML = (recipe.steps || []).map((stepText, idx) => `
+        <li class="flex items-start gap-3.5 bg-brand-50/50 p-3.5 rounded-2xl border border-brand-100">
+          <span class="w-7 h-7 rounded-full bg-sage-600 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+            ${idx + 1}
+          </span>
+          <p class="text-sm sm:text-base text-brand-800 leading-relaxed">${escapeHtml(stepText)}</p>
+        </li>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    window.adjustServings = function(delta) {
+      const next = Math.max(1, Math.min(100, currentScaledServings + delta));
+      currentScaledServings = next;
+      const recipe = allRecipes.find(r => r.id === activeRecipeId);
+      if (recipe) renderViewModalContent(recipe, currentScaledServings);
+    };
+
+    window.setCustomServings = function(val) {
+      const parsed = parseInt(val, 10);
+      if (!isNaN(parsed) && parsed >= 1 && parsed <= 100) {
+        currentScaledServings = parsed;
+        const recipe = allRecipes.find(r => r.id === activeRecipeId);
+        if (recipe) renderViewModalContent(recipe, currentScaledServings);
+      }
+    };
+
+    window.resetServings = function() {
+      const recipe = allRecipes.find(r => r.id === activeRecipeId);
+      if (recipe) {
+        currentScaledServings = Number(recipe.servings) || 4;
+        renderViewModalContent(recipe, currentScaledServings);
+      }
+    };
+
+    // --- 7. CREATE & EDIT RECIPE FORM + HTML5 CANVAS PHOTO COMPRESSION ---
+    window.openRecipeForm = function(recipeToEdit = null) {
+      const t = TRANSLATIONS[currentLang];
+      populateFormCategories();
+
+      document.getElementById('recipe-form').reset();
+      document.getElementById('form-ingredients-container').innerHTML = '';
+      document.getElementById('form-steps-container').innerHTML = '';
+      clearFormImage();
+
+      if (recipeToEdit) {
+        document.getElementById('form-modal-title').textContent = t.formEditTitle;
+        document.getElementById('form-recipe-id').value = recipeToEdit.id;
+        document.getElementById('form-title').value = recipeToEdit.title || '';
+        document.getElementById('form-category').value = recipeToEdit.category || 'main';
+        document.getElementById('form-preptime').value = recipeToEdit.prepTime || '';
+        document.getElementById('form-servings').value = recipeToEdit.servings || 4;
+        document.getElementById('form-author').value = recipeToEdit.author || '';
+
+        if (recipeToEdit.image) {
+          currentFormImageBase64OrUrl = recipeToEdit.image;
+          if (recipeToEdit.image.startsWith('http')) {
+            document.getElementById('form-image-url').value = recipeToEdit.image;
+          }
+          showFormImagePreview(recipeToEdit.image);
+        }
+
+        (recipeToEdit.ingredients || []).forEach(ing => addIngredientRow(ing));
+        (recipeToEdit.steps || []).forEach(st => addStepRow(st));
+      } else {
+        document.getElementById('form-modal-title').textContent = t.formAddTitle;
+        document.getElementById('form-recipe-id').value = '';
+        addIngredientRow();
+        addIngredientRow();
+        addStepRow();
+      }
+
+      document.getElementById('form-modal').classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+      lucide.createIcons();
+    };
+
+    window.editCurrentRecipe = function() {
+      const recipe = allRecipes.find(r => r.id === activeRecipeId);
+      if (!recipe) return;
+      closeViewModal();
+      openRecipeForm(recipe);
+    };
+
+    window.closeFormModal = function() {
+      document.getElementById('form-modal').classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+    };
+
+    window.addIngredientRow = function(data = { amount: '', unit: '', name: '' }) {
+      const t = TRANSLATIONS[currentLang];
+      const container = document.getElementById('form-ingredients-container');
+      const row = document.createElement('div');
+      row.className = "flex items-center gap-2 ingredient-row";
+      row.innerHTML = `
+        <input type="number" step="any" placeholder="${t.phAmount}" value="${data.amount !== undefined && data.amount !== '' ? data.amount : ''}" class="ing-amount w-20 sm:w-24 px-3 py-2 text-sm rounded-xl border border-brand-300 focus:outline-none focus:border-terracotta-500">
+        <input type="text" placeholder="${t.phUnit}" value="${escapeHtml(data.unit || '')}" class="ing-unit w-24 sm:w-28 px-3 py-2 text-sm rounded-xl border border-brand-300 focus:outline-none focus:border-terracotta-500">
+        <input type="text" required placeholder="${t.phIngName}" value="${escapeHtml(data.name || '')}" class="ing-name flex-1 px-3 py-2 text-sm rounded-xl border border-brand-300 focus:outline-none focus:border-terracotta-500">
+        <button type="button" onclick="this.parentElement.remove()" class="p-2 text-brand-400 hover:text-red-600 rounded-lg transition-colors" title="Remove">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      `;
+      container.appendChild(row);
+      lucide.createIcons();
+    };
+
+    window.addStepRow = function(text = '') {
+      const t = TRANSLATIONS[currentLang];
+      const container = document.getElementById('form-steps-container');
+      const row = document.createElement('div');
+      row.className = "flex items-start gap-2 step-row";
+      row.innerHTML = `
+        <textarea rows="2" required placeholder="${t.phStep}" class="step-text flex-1 px-3.5 py-2 text-sm rounded-xl border border-brand-300 focus:outline-none focus:border-terracotta-500">${escapeHtml(text)}</textarea>
+        <button type="button" onclick="this.parentElement.remove()" class="p-2 text-brand-400 hover:text-red-600 rounded-lg transition-colors mt-1" title="Remove">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      `;
+      container.appendChild(row);
+      lucide.createIcons();
+    };
+
+    // Compress uploaded image via HTML5 Canvas so Firestore documents stay lightweight (< 250KB)
+    window.handleImageFileUpload = function(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 800;
+          const MAX_HEIGHT = 600;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height) {
+            if (width > MAX_WIDTH) {
+              height = Math.round((height * MAX_WIDTH) / width);
+              width = MAX_WIDTH;
+            }
+          } else {
+            if (height > MAX_HEIGHT) {
+              width = Math.round((width * MAX_HEIGHT) / height);
+              height = MAX_HEIGHT;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          // Export compressed JPEG base64
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          currentFormImageBase64OrUrl = compressedDataUrl;
+          document.getElementById('form-image-url').value = '';
+          showFormImagePreview(compressedDataUrl);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    window.handleImageUrlInput = function(url) {
+      const trimmed = url.trim();
+      if (trimmed) {
+        currentFormImageBase64OrUrl = trimmed;
+        showFormImagePreview(trimmed);
+      } else {
+        clearFormImage();
+      }
+    };
+
+    function showFormImagePreview(src) {
+      const preview = document.getElementById('form-image-preview');
+      const placeholder = document.getElementById('form-image-placeholder');
+      const clearBtn = document.getElementById('btn-clear-image');
+
+      preview.src = src;
+      preview.classList.remove('hidden');
+      placeholder.classList.add('hidden');
+      clearBtn.classList.remove('hidden');
+    }
+
+    window.clearFormImage = function() {
+      currentFormImageBase64OrUrl = '';
+      document.getElementById('form-image-file').value = '';
+      document.getElementById('form-image-url').value = '';
+      document.getElementById('form-image-preview').classList.add('hidden');
+      document.getElementById('form-image-placeholder').classList.remove('hidden');
+      document.getElementById('btn-clear-image').classList.add('hidden');
+    };
+
+    window.handleSaveRecipe = async function(event) {
+      event.preventDefault();
+      if (!currentUser || !db) return;
+
+      const t = TRANSLATIONS[currentLang];
+      const saveBtn = document.getElementById('btn-save-recipe');
+      saveBtn.disabled = true;
+
+      try {
+        const recipeId = document.getElementById('form-recipe-id').value;
+        const title = document.getElementById('form-title').value.trim();
+        const category = document.getElementById('form-category').value;
+        const prepTime = document.getElementById('form-preptime').value.trim();
+        const servings = parseInt(document.getElementById('form-servings').value, 10) || 4;
+        const author = document.getElementById('form-author').value.trim();
+
+        const ingredients = [];
+        document.querySelectorAll('#form-ingredients-container .ingredient-row').forEach(row => {
+          const amountVal = row.querySelector('.ing-amount').value;
+          const unitVal = row.querySelector('.ing-unit').value.trim();
+          const nameVal = row.querySelector('.ing-name').value.trim();
+          if (nameVal) {
+            ingredients.push({
+              amount: amountVal !== '' ? parseFloat(amountVal) : '',
+              unit: unitVal,
+              name: nameVal
+            });
+          }
+        });
+
+        const steps = [];
+        document.querySelectorAll('#form-steps-container .step-row').forEach(row => {
+          const text = row.querySelector('.step-text').value.trim();
+          if (text) steps.push(text);
+        });
+
+        const payload = {
+          title,
+          category,
+          prepTime,
+          servings,
+          author,
+          image: currentFormImageBase64OrUrl,
+          ingredients,
+          steps,
+          updatedAt: Date.now()
+        };
+
+        const recipesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'family_recipes');
+
+        if (recipeId) {
+          const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'family_recipes', recipeId);
+          await updateDoc(docRef, payload);
+        } else {
+          payload.createdAt = Date.now();
+          await addDoc(recipesColRef, payload);
+        }
+
+        closeFormModal();
+        showToast(t.toastSaved, 'success');
+      } catch (err) {
+        console.error("Save error:", err);
+        showToast(t.toastError, 'error');
+      } finally {
+        saveBtn.disabled = false;
+      }
+    };
+
+    // --- 8. DELETE RECIPE FLOW ---
+    window.confirmDeleteCurrentRecipe = function() {
+      if (!activeRecipeId) return;
+      document.getElementById('delete-modal').classList.remove('hidden');
+    };
+
+    window.closeDeleteModal = function() {
+      document.getElementById('delete-modal').classList.add('hidden');
+    };
+
+    window.executeDeleteRecipe = async function() {
+      if (!activeRecipeId || !currentUser || !db) return;
+      const t = TRANSLATIONS[currentLang];
+
+      try {
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'family_recipes', activeRecipeId);
+        await deleteDoc(docRef);
+        closeDeleteModal();
+        closeViewModal();
+        showToast(t.toastDeleted, 'success');
+      } catch (err) {
+        console.error("Delete error:", err);
+        showToast(t.toastError, 'error');
+      }
+    };
+
+    // --- 9. JSON EXPORT & IMPORT BACKUP ---
+    window.toggleBackupMenu = function() {
+      const menu = document.getElementById('backup-dropdown');
+      menu.classList.toggle('hidden');
+    };
+
+    // Close dropdown when clicking outside
+    document.addEventListener('click', (e) => {
+      const btn = document.getElementById('btn-backup-menu');
+      const dropdown = document.getElementById('backup-dropdown');
+      if (btn && dropdown && !btn.contains(e.target) && !dropdown.contains(e.target)) {
+        dropdown.classList.add('hidden');
+      }
+    });
+
+    window.exportRecipesJSON = function() {
+      const t = TRANSLATIONS[currentLang];
+      document.getElementById('backup-dropdown').classList.add('hidden');
+
+      const dataStr = JSON.stringify(allRecipes, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `csaladi-recepttar-backup-${dateStamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showToast(t.toastExported, 'success');
+    };
+
+    window.importRecipesJSON = function(event) {
+      const file = event.target.files[0];
+      if (!file || !currentUser || !db) return;
+      const t = TRANSLATIONS[currentLang];
+      document.getElementById('backup-dropdown').classList.add('hidden');
+
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!Array.isArray(imported)) throw new Error("Invalid format");
+
+          const recipesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'family_recipes');
+          for (const item of imported) {
+            if (!item.title) continue;
+            const cleanItem = {
+              title: String(item.title),
+              category: ['soup', 'main', 'dessert', 'bakery', 'other'].includes(item.category) ? item.category : 'other',
+              prepTime: String(item.prepTime || ''),
+              servings: Number(item.servings) || 4,
+              author: String(item.author || ''),
+              image: String(item.image || ''),
+              ingredients: Array.isArray(item.ingredients) ? item.ingredients : [],
+              steps: Array.isArray(item.steps) ? item.steps : [],
+              createdAt: item.createdAt || Date.now(),
+              updatedAt: Date.now()
+            };
+            await addDoc(recipesColRef, cleanItem);
+          }
+
+          showToast(t.toastImported, 'success');
+        } catch (err) {
+          console.error("Import error:", err);
+          showToast(t.toastError, 'error');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    // --- 10. UTILITIES (Toast & XSS Safe Escaping) ---
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bgClass = type === 'error' ? 'bg-red-600' : 'bg-brand-900';
+      toast.className = `${bgClass} text-white px-4 py-3 rounded-2xl shadow-xl text-sm font-medium flex items-center gap-2.5 pointer-events-auto transition-all duration-300`;
+      toast.innerHTML = `
+        <i data-lucide="${type === 'error' ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 shrink-0"></i>
+        <span>${escapeHtml(message)}</span>
+      `;
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(10px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // Boot Application
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      setLanguage('hu');
+      initFirebase();
+    });
+  </script>
+</body>
+</html>
