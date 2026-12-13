@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#ea580c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -357,25 +358,25 @@
     let unsubscribeRecipes = null;
     let showOriginalMode = false;
 
-    // Cache v3 (tiszta gyorsítótár)
+    // Cache v4 (GitHub Pages kompatibilis)
     localStorage.removeItem('recepttar_trans_cache_v1');
     localStorage.removeItem('recepttar_trans_cache_v2');
+    localStorage.removeItem('recepttar_trans_cache_v3');
     let translationCache = {};
     try {
-      translationCache = JSON.parse(localStorage.getItem('recepttar_trans_cache_v3') || '{}');
+      translationCache = JSON.parse(localStorage.getItem('recepttar_trans_cache_v4') || '{}');
     } catch {
       translationCache = {};
     }
 
     function saveTranslationCache() {
       try {
-        localStorage.setItem('recepttar_trans_cache_v3', JSON.stringify(translationCache));
+        localStorage.setItem('recepttar_trans_cache_v4', JSON.stringify(translationCache));
       } catch (e) {
         translationCache = {};
       }
     }
 
-    // Nyelvfelismerés a teljes recept alapján
     function detectLikelyLang(text) {
       if (!text) return 'hu';
       const lower = text.toLowerCase();
@@ -397,38 +398,48 @@
       return detectLikelyLang(combined);
     }
 
-    // 1. Elsődleges fordító: MyMemory API (CORS-barát, böngészőből 100%-osan működik)
+    // 1. Elsődleges fordító: MyMemory saját kvótás (de= paraméterrel, hogy github.io-ról ne dobjon 429-et)
     async function translateViaMyMemory(text, sourceLang, targetLang) {
       const src = sourceLang === 'pt' ? 'pt-BR' : sourceLang;
       const trg = targetLang === 'pt' ? 'pt-BR' : targetLang;
-      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${src}|${trg}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('MyMemory HTTP error');
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${src}|${trg}&de=csaladi.recepttar.app@gmail.com`;
+      const res = await fetch(url, { referrerPolicy: 'no-referrer' });
+      if (!res.ok) throw new Error('MyMemory HTTP ' + res.status);
       const data = await res.json();
-      if (data && data.responseData && data.responseData.translatedText) {
+      if (data && data.responseStatus === 200 && data.responseData && data.responseData.translatedText) {
         const result = data.responseData.translatedText;
         if (result.toUpperCase().includes('MYMEMORY WARNING')) throw new Error('MyMemory quota');
         return result;
       }
-      throw new Error('Empty MyMemory response');
+      throw new Error('MyMemory invalid response');
     }
 
-    // 2. Másodlagos tartalék fordító: Google Translate kliens végpont
-    async function translateViaGoogle(text, sourceLang, targetLang) {
+    // 2. Másodlagos CORS-barát fordító: Google Translate GTX no-referrer módban
+    async function translateViaGoogleGtx(text, sourceLang, targetLang) {
       const sl = sourceLang || 'hu';
       const tl = targetLang === 'pt' ? 'pt' : targetLang;
-      const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${tl}&q=${encodeURIComponent(text)}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('Google HTTP error');
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`;
+      const res = await fetch(url, { referrerPolicy: 'no-referrer' });
+      if (!res.ok) throw new Error('Google GTX HTTP ' + res.status);
       const data = await res.json();
-      if (Array.isArray(data) && data[0]) {
-        return Array.isArray(data[0]) ? data[0][0] : data[0];
-      }
-      throw new Error('Empty Google response');
+      const translated = (data[0] || []).map(chunk => chunk[0]).join('');
+      if (translated) return translated;
+      throw new Error('Empty Google GTX response');
     }
 
-    // Hosszabb szövegek darabolása (MyMemory 500 karakteres limitje miatt)
-    function splitTextIntoChunks(text, maxLen = 420) {
+    // 3. Harmadik CORS-barát fordító: Lingva nyilvános API
+    async function translateViaLingva(text, sourceLang, targetLang) {
+      const sl = sourceLang || 'hu';
+      const tl = targetLang === 'pt' ? 'pt' : targetLang;
+      const url = `https://lingva.ml/api/v1/${sl}/${tl}/${encodeURIComponent(text)}`;
+      const res = await fetch(url, { referrerPolicy: 'no-referrer' });
+      if (!res.ok) throw new Error('Lingva HTTP ' + res.status);
+      const data = await res.json();
+      if (data && data.translation) return data.translation;
+      throw new Error('Empty Lingva response');
+    }
+
+    function splitTextIntoChunks(text, maxLen = 400) {
       if (text.length <= maxLen) return [text];
       const lines = text.split('\n');
       const chunks = [];
@@ -442,7 +453,6 @@
           if (line.length <= maxLen) {
             current = line;
           } else {
-            // Mondatonként tördelés, ha egy sor túl hosszú
             const sentences = line.match(/[^.!?]+[.!?]*\s*/g) || [line];
             let sub = '';
             for (const s of sentences) {
@@ -461,7 +471,6 @@
       return chunks;
     }
 
-    // Központi fordító függvény két motorral és gyorsítótárral
     async function translateText(text, targetLang, sourceLang = 'hu') {
       if (!text || !text.trim()) return text;
       const clean = text.trim();
@@ -470,7 +479,7 @@
       const cacheKey = `${targetLang}::${sourceLang}::${clean}`;
       if (translationCache[cacheKey]) return translationCache[cacheKey];
 
-      const chunks = splitTextIntoChunks(clean, 420);
+      const chunks = splitTextIntoChunks(clean, 400);
       const translatedChunks = [];
 
       for (const chunk of chunks) {
@@ -483,9 +492,13 @@
           translatedPart = await translateViaMyMemory(chunk, sourceLang, targetLang);
         } catch (e1) {
           try {
-            translatedPart = await translateViaGoogle(chunk, sourceLang, targetLang);
+            translatedPart = await translateViaGoogleGtx(chunk, sourceLang, targetLang);
           } catch (e2) {
-            console.warn('Mindkét fordító sikertelen ennél a résznél:', e1, e2);
+            try {
+              translatedPart = await translateViaLingva(chunk, sourceLang, targetLang);
+            } catch (e3) {
+              console.warn('Fordítási kísérletek sikertelenek:', e1, e2, e3);
+            }
           }
         }
         translatedChunks.push(translatedPart || chunk);
@@ -499,17 +512,14 @@
       return finalResult;
     }
 
-    // Teljes recept objektum fordítása (kötegelt hozzávaló-fordítással a gyorsaságért)
     async function getTranslatedRecipe(recipe, targetLang) {
       if (showOriginalMode) return recipe;
 
       const sourceLang = detectRecipeSourceLang(recipe);
       if (sourceLang === targetLang) return recipe;
 
-      // 1. Cím fordítása
       const titlePromise = translateText(recipe.title, targetLang, sourceLang);
 
-      // 2. Hozzávalók összevont fordítása (sokkal gyorsabb, mint 15 külön API hívás)
       const ings = recipe.ingredients || [];
       let ingredientsPromise;
       if (ings.length > 0) {
@@ -535,7 +545,6 @@
         ingredientsPromise = Promise.resolve([]);
       }
 
-      // 3. Elkészítés lépéseinek fordítása
       const instructionsPromise = translateText(recipe.instructions, targetLang, sourceLang);
 
       const [translatedTitle, translatedIngredients, translatedInstructions] = await Promise.all([
@@ -552,7 +561,6 @@
       };
     }
 
-    // Kártyák címeinek háttérben történő fordítása
     async function translateCardTitlesInBackground() {
       let updated = false;
       for (const r of recipes) {
