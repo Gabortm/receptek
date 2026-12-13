@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#ea580c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -358,35 +357,34 @@
     let unsubscribeRecipes = null;
     let showOriginalMode = false;
 
-    // Cache v4 (GitHub Pages kompatibilis)
-    localStorage.removeItem('recepttar_trans_cache_v1');
-    localStorage.removeItem('recepttar_trans_cache_v2');
-    localStorage.removeItem('recepttar_trans_cache_v3');
+    // Tiszta v5 gyorsítótár
+    ['v1', 'v2', 'v3', 'v4'].forEach(v => localStorage.removeItem('recepttar_trans_cache_' + v));
     let translationCache = {};
     try {
-      translationCache = JSON.parse(localStorage.getItem('recepttar_trans_cache_v4') || '{}');
+      translationCache = JSON.parse(localStorage.getItem('recepttar_trans_cache_v5') || '{}');
     } catch {
       translationCache = {};
     }
 
     function saveTranslationCache() {
       try {
-        localStorage.setItem('recepttar_trans_cache_v4', JSON.stringify(translationCache));
+        localStorage.setItem('recepttar_trans_cache_v5', JSON.stringify(translationCache));
       } catch (e) {
         translationCache = {};
       }
     }
 
+    // Nyelvfelismerés (csak biztos egyezésnél ad vissza nyelvkódot, egyébként 'auto'-t használ!)
     function detectLikelyLang(text) {
-      if (!text) return 'hu';
+      if (!text) return 'auto';
       const lower = text.toLowerCase();
       if (/[őű]/i.test(lower)) return 'hu';
       if (/[ãõçâêô]/i.test(lower)) return 'pt';
-      if (/\b(de|com|para|em|um|uma|os|as|do|da|sal|alho|cebola|azeite|xícara|colher|fogão|forno|panela)\b/i.test(lower)) return 'pt';
-      if (/\b(and|with|salt|pepper|onion|garlic|oil|water|milk|flour|egg|sugar|minutes|cook|bake|chop|mix|cup|tbsp|tsp|pan|oven)\b/i.test(lower)) return 'en';
+      if (/\b(és|vagy|csipet|kanál|dkg|só|bors|hagyma|fokhagyma|olaj|víz|tej|liszt|tojás|cukor|perc|főzzük|süssük|vágjuk|keverjük|sólet|lecsó|pörkölt|gulyás)\b/i.test(lower)) return 'hu';
+      if (/\b(para|uma|com|sal|alho|cebola|azeite|xícara|colher|fogão|forno|panela|cozinhe|asse|misture)\b/i.test(lower)) return 'pt';
+      if (/\b(with|salt|pepper|onion|garlic|oil|water|milk|flour|egg|sugar|minutes|cook|bake|chop|mix|cup|tbsp|tsp|pan|oven)\b/i.test(lower)) return 'en';
       if (/[áéíóöúü]/i.test(lower)) return 'hu';
-      if (/\b(és|vagy|egy|két|csipet|kanál|dkg|só|bors|hagyma|fokhagyma|olaj|víz|tej|liszt|tojás|cukor|perc|főzzük|süssük|vágjuk|keverjük|sólet|lecsó|pörkölt|gulyás)\b/i.test(lower)) return 'hu';
-      return 'hu';
+      return 'auto';
     }
 
     function detectRecipeSourceLang(recipe) {
@@ -398,45 +396,35 @@
       return detectLikelyLang(combined);
     }
 
-    // 1. Elsődleges fordító: MyMemory saját kvótás (de= paraméterrel, hogy github.io-ról ne dobjon 429-et)
+    // 1. Elsődleges fordító: Google Translate GTX (CORS-engedélyezett, kiváló magyar/angol/portugál minőség)
+    async function translateViaGoogleGtx(text, sourceLang, targetLang) {
+      const sl = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'auto';
+      const tl = targetLang === 'pt' ? 'pt' : targetLang;
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('GTX HTTP ' + res.status);
+      const data = await res.json();
+      const translated = (data[0] || []).map(chunk => chunk[0]).join('');
+      if (translated) return translated;
+      throw new Error('Empty GTX response');
+    }
+
+    // 2. Másodlagos tartalék: MyMemory API (laza responseStatus ellenőrzéssel)
     async function translateViaMyMemory(text, sourceLang, targetLang) {
-      const src = sourceLang === 'pt' ? 'pt-BR' : sourceLang;
+      const sl = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'hu';
+      const src = sl === 'pt' ? 'pt-BR' : sl;
       const trg = targetLang === 'pt' ? 'pt-BR' : targetLang;
+      if (src === trg) return text;
       const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${src}|${trg}&de=csaladi.recepttar.app@gmail.com`;
-      const res = await fetch(url, { referrerPolicy: 'no-referrer' });
+      const res = await fetch(url);
       if (!res.ok) throw new Error('MyMemory HTTP ' + res.status);
       const data = await res.json();
-      if (data && data.responseStatus === 200 && data.responseData && data.responseData.translatedText) {
+      if (data && Number(data.responseStatus) === 200 && data.responseData && data.responseData.translatedText) {
         const result = data.responseData.translatedText;
         if (result.toUpperCase().includes('MYMEMORY WARNING')) throw new Error('MyMemory quota');
         return result;
       }
       throw new Error('MyMemory invalid response');
-    }
-
-    // 2. Másodlagos CORS-barát fordító: Google Translate GTX no-referrer módban
-    async function translateViaGoogleGtx(text, sourceLang, targetLang) {
-      const sl = sourceLang || 'hu';
-      const tl = targetLang === 'pt' ? 'pt' : targetLang;
-      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`;
-      const res = await fetch(url, { referrerPolicy: 'no-referrer' });
-      if (!res.ok) throw new Error('Google GTX HTTP ' + res.status);
-      const data = await res.json();
-      const translated = (data[0] || []).map(chunk => chunk[0]).join('');
-      if (translated) return translated;
-      throw new Error('Empty Google GTX response');
-    }
-
-    // 3. Harmadik CORS-barát fordító: Lingva nyilvános API
-    async function translateViaLingva(text, sourceLang, targetLang) {
-      const sl = sourceLang || 'hu';
-      const tl = targetLang === 'pt' ? 'pt' : targetLang;
-      const url = `https://lingva.ml/api/v1/${sl}/${tl}/${encodeURIComponent(text)}`;
-      const res = await fetch(url, { referrerPolicy: 'no-referrer' });
-      if (!res.ok) throw new Error('Lingva HTTP ' + res.status);
-      const data = await res.json();
-      if (data && data.translation) return data.translation;
-      throw new Error('Empty Lingva response');
     }
 
     function splitTextIntoChunks(text, maxLen = 400) {
@@ -471,16 +459,17 @@
       return chunks;
     }
 
-    async function translateText(text, targetLang, sourceLang = 'hu') {
+    async function translateText(text, targetLang, sourceLang = 'auto') {
       if (!text || !text.trim()) return text;
       const clean = text.trim();
-      if (sourceLang === targetLang) return text;
+      if (sourceLang !== 'auto' && sourceLang === targetLang) return text;
 
       const cacheKey = `${targetLang}::${sourceLang}::${clean}`;
       if (translationCache[cacheKey]) return translationCache[cacheKey];
 
       const chunks = splitTextIntoChunks(clean, 400);
       const translatedChunks = [];
+      let hadError = false;
 
       for (const chunk of chunks) {
         if (!chunk.trim()) {
@@ -489,23 +478,20 @@
         }
         let translatedPart = null;
         try {
-          translatedPart = await translateViaMyMemory(chunk, sourceLang, targetLang);
+          translatedPart = await translateViaGoogleGtx(chunk, sourceLang, targetLang);
         } catch (e1) {
           try {
-            translatedPart = await translateViaGoogleGtx(chunk, sourceLang, targetLang);
+            translatedPart = await translateViaMyMemory(chunk, sourceLang, targetLang);
           } catch (e2) {
-            try {
-              translatedPart = await translateViaLingva(chunk, sourceLang, targetLang);
-            } catch (e3) {
-              console.warn('Fordítási kísérletek sikertelenek:', e1, e2, e3);
-            }
+            hadError = true;
+            console.error('Fordítási hiba:', e1, e2);
           }
         }
         translatedChunks.push(translatedPart || chunk);
       }
 
       const finalResult = translatedChunks.join('\n');
-      if (finalResult && finalResult !== clean) {
+      if (!hadError && finalResult && finalResult !== clean) {
         translationCache[cacheKey] = finalResult;
         saveTranslationCache();
       }
@@ -516,7 +502,7 @@
       if (showOriginalMode) return recipe;
 
       const sourceLang = detectRecipeSourceLang(recipe);
-      if (sourceLang === targetLang) return recipe;
+      if (sourceLang !== 'auto' && sourceLang === targetLang) return recipe;
 
       const titlePromise = translateText(recipe.title, targetLang, sourceLang);
 
@@ -566,7 +552,7 @@
       for (const r of recipes) {
         if (!r.title) continue;
         const sourceLang = detectRecipeSourceLang(r);
-        if (sourceLang === currentLang) continue;
+        if (sourceLang !== 'auto' && sourceLang === currentLang) continue;
 
         const cacheKey = `${currentLang}::${sourceLang}::${r.title.trim()}`;
         if (!translationCache[cacheKey]) {
@@ -855,7 +841,7 @@
 
     function getCachedCardTitle(recipe) {
       const sourceLang = detectRecipeSourceLang(recipe);
-      if (sourceLang === currentLang) return recipe.title;
+      if (sourceLang !== 'auto' && sourceLang === currentLang) return recipe.title;
       const cacheKey = `${currentLang}::${sourceLang}::${(recipe.title || '').trim()}`;
       return translationCache[cacheKey] || recipe.title;
     }
@@ -929,7 +915,7 @@
 
       const t = i18n[currentLang];
       const sourceLang = detectRecipeSourceLang(r);
-      const needsTranslation = sourceLang !== currentLang;
+      const needsTranslation = sourceLang === 'auto' || sourceLang !== currentLang;
 
       document.getElementById('detail-img').src = r.photo || defaultImages[r.category] || defaultImages.other;
       document.getElementById('detail-category').textContent = t.categories[r.category] || t.categories.other;
@@ -952,6 +938,7 @@
 
       if (!showOriginalMode && needsTranslation) {
         const badge = document.getElementById('detail-translating-badge');
+        document.getElementById('detail-translating-text').textContent = t.translating;
         badge.classList.remove('hidden');
         const translated = await getTranslatedRecipe(r, currentLang);
         badge.classList.add('hidden');
