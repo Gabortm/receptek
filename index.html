@@ -24,7 +24,6 @@
       transform: translateY(-3px);
       box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.12);
     }
-    /* Custom scrollbar */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
@@ -127,9 +126,13 @@
         <button onclick="closeDetailModal()" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-stone-900/60 text-white hover:bg-stone-900 flex items-center justify-center transition">
           <i class="fa-solid fa-xmark"></i>
         </button>
-        <div class="absolute bottom-3 left-3 flex gap-2">
+        <div class="absolute bottom-3 left-3 flex flex-wrap gap-2">
           <span id="detail-category" class="px-3 py-1 rounded-full text-xs font-semibold bg-orange-600 text-white shadow-sm"></span>
           <span id="detail-time" class="px-3 py-1 rounded-full text-xs font-semibold bg-stone-900/75 text-white backdrop-blur-xs"></span>
+          <span id="detail-translating-badge" class="hidden px-3 py-1 rounded-full text-xs font-semibold bg-amber-500 text-white shadow-sm flex items-center gap-1.5">
+            <i class="fa-solid fa-language fa-bounce"></i>
+            <span id="detail-translating-text">Fordítás...</span>
+          </span>
         </div>
       </div>
 
@@ -137,10 +140,15 @@
         <div class="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-4 mb-5">
           <div>
             <h2 id="detail-title" class="text-2xl font-bold text-stone-900 mb-1"></h2>
-            <p class="text-xs text-stone-500 flex items-center gap-1.5">
-              <i class="fa-solid fa-user-pen text-orange-500"></i>
-              <span id="detail-author"></span>
-            </p>
+            <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500">
+              <span class="flex items-center gap-1.5">
+                <i class="fa-solid fa-user-pen text-orange-500"></i>
+                <span id="detail-author"></span>
+              </span>
+              <button id="btn-toggle-original" onclick="toggleOriginalText()" class="hidden text-orange-600 hover:text-orange-700 font-semibold underline underline-offset-2">
+                Eredeti szöveg mutatása
+              </button>
+            </div>
           </div>
           <div class="flex items-center gap-2">
             <button onclick="editCurrentRecipe()" class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium text-xs flex items-center gap-1.5 transition">
@@ -321,10 +329,9 @@
   <!-- Firebase SDKs & App Logic -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    // Saját Firebase konfigurációd
     const firebaseConfig = {
       apiKey: "AIzaSyCu2JmEvhiW9RQ5vpEyEBUsf864QMnv32o",
       authDomain: "csaladi-recepttar.firebaseapp.com",
@@ -348,8 +355,221 @@
     let currentPortions = 4;
     let uploadedPhotoBase64 = '';
     let unsubscribeRecipes = null;
+    let showOriginalMode = false;
 
-    // Translations
+    // Cache v3 (tiszta gyorsítótár)
+    localStorage.removeItem('recepttar_trans_cache_v1');
+    localStorage.removeItem('recepttar_trans_cache_v2');
+    let translationCache = {};
+    try {
+      translationCache = JSON.parse(localStorage.getItem('recepttar_trans_cache_v3') || '{}');
+    } catch {
+      translationCache = {};
+    }
+
+    function saveTranslationCache() {
+      try {
+        localStorage.setItem('recepttar_trans_cache_v3', JSON.stringify(translationCache));
+      } catch (e) {
+        translationCache = {};
+      }
+    }
+
+    // Nyelvfelismerés a teljes recept alapján
+    function detectLikelyLang(text) {
+      if (!text) return 'hu';
+      const lower = text.toLowerCase();
+      if (/[őű]/i.test(lower)) return 'hu';
+      if (/[ãõçâêô]/i.test(lower)) return 'pt';
+      if (/\b(de|com|para|em|um|uma|os|as|do|da|sal|alho|cebola|azeite|xícara|colher|fogão|forno|panela)\b/i.test(lower)) return 'pt';
+      if (/\b(and|with|salt|pepper|onion|garlic|oil|water|milk|flour|egg|sugar|minutes|cook|bake|chop|mix|cup|tbsp|tsp|pan|oven)\b/i.test(lower)) return 'en';
+      if (/[áéíóöúü]/i.test(lower)) return 'hu';
+      if (/\b(és|vagy|egy|két|csipet|kanál|dkg|só|bors|hagyma|fokhagyma|olaj|víz|tej|liszt|tojás|cukor|perc|főzzük|süssük|vágjuk|keverjük|sólet|lecsó|pörkölt|gulyás)\b/i.test(lower)) return 'hu';
+      return 'hu';
+    }
+
+    function detectRecipeSourceLang(recipe) {
+      const combined = [
+        recipe.title || '',
+        recipe.instructions || '',
+        ...(recipe.ingredients || []).map(i => `${i.unit || ''} ${i.name || ''}`)
+      ].join(' ');
+      return detectLikelyLang(combined);
+    }
+
+    // 1. Elsődleges fordító: MyMemory API (CORS-barát, böngészőből 100%-osan működik)
+    async function translateViaMyMemory(text, sourceLang, targetLang) {
+      const src = sourceLang === 'pt' ? 'pt-BR' : sourceLang;
+      const trg = targetLang === 'pt' ? 'pt-BR' : targetLang;
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${src}|${trg}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('MyMemory HTTP error');
+      const data = await res.json();
+      if (data && data.responseData && data.responseData.translatedText) {
+        const result = data.responseData.translatedText;
+        if (result.toUpperCase().includes('MYMEMORY WARNING')) throw new Error('MyMemory quota');
+        return result;
+      }
+      throw new Error('Empty MyMemory response');
+    }
+
+    // 2. Másodlagos tartalék fordító: Google Translate kliens végpont
+    async function translateViaGoogle(text, sourceLang, targetLang) {
+      const sl = sourceLang || 'hu';
+      const tl = targetLang === 'pt' ? 'pt' : targetLang;
+      const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${tl}&q=${encodeURIComponent(text)}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Google HTTP error');
+      const data = await res.json();
+      if (Array.isArray(data) && data[0]) {
+        return Array.isArray(data[0]) ? data[0][0] : data[0];
+      }
+      throw new Error('Empty Google response');
+    }
+
+    // Hosszabb szövegek darabolása (MyMemory 500 karakteres limitje miatt)
+    function splitTextIntoChunks(text, maxLen = 420) {
+      if (text.length <= maxLen) return [text];
+      const lines = text.split('\n');
+      const chunks = [];
+      let current = '';
+
+      for (const line of lines) {
+        if ((current + '\n' + line).length <= maxLen) {
+          current = current ? current + '\n' + line : line;
+        } else {
+          if (current) chunks.push(current);
+          if (line.length <= maxLen) {
+            current = line;
+          } else {
+            // Mondatonként tördelés, ha egy sor túl hosszú
+            const sentences = line.match(/[^.!?]+[.!?]*\s*/g) || [line];
+            let sub = '';
+            for (const s of sentences) {
+              if ((sub + s).length <= maxLen) {
+                sub += s;
+              } else {
+                if (sub) chunks.push(sub.trim());
+                sub = s;
+              }
+            }
+            current = sub.trim();
+          }
+        }
+      }
+      if (current) chunks.push(current);
+      return chunks;
+    }
+
+    // Központi fordító függvény két motorral és gyorsítótárral
+    async function translateText(text, targetLang, sourceLang = 'hu') {
+      if (!text || !text.trim()) return text;
+      const clean = text.trim();
+      if (sourceLang === targetLang) return text;
+
+      const cacheKey = `${targetLang}::${sourceLang}::${clean}`;
+      if (translationCache[cacheKey]) return translationCache[cacheKey];
+
+      const chunks = splitTextIntoChunks(clean, 420);
+      const translatedChunks = [];
+
+      for (const chunk of chunks) {
+        if (!chunk.trim()) {
+          translatedChunks.push(chunk);
+          continue;
+        }
+        let translatedPart = null;
+        try {
+          translatedPart = await translateViaMyMemory(chunk, sourceLang, targetLang);
+        } catch (e1) {
+          try {
+            translatedPart = await translateViaGoogle(chunk, sourceLang, targetLang);
+          } catch (e2) {
+            console.warn('Mindkét fordító sikertelen ennél a résznél:', e1, e2);
+          }
+        }
+        translatedChunks.push(translatedPart || chunk);
+      }
+
+      const finalResult = translatedChunks.join('\n');
+      if (finalResult && finalResult !== clean) {
+        translationCache[cacheKey] = finalResult;
+        saveTranslationCache();
+      }
+      return finalResult;
+    }
+
+    // Teljes recept objektum fordítása (kötegelt hozzávaló-fordítással a gyorsaságért)
+    async function getTranslatedRecipe(recipe, targetLang) {
+      if (showOriginalMode) return recipe;
+
+      const sourceLang = detectRecipeSourceLang(recipe);
+      if (sourceLang === targetLang) return recipe;
+
+      // 1. Cím fordítása
+      const titlePromise = translateText(recipe.title, targetLang, sourceLang);
+
+      // 2. Hozzávalók összevont fordítása (sokkal gyorsabb, mint 15 külön API hívás)
+      const ings = recipe.ingredients || [];
+      let ingredientsPromise;
+      if (ings.length > 0) {
+        const packed = ings.map(i => `${i.unit || '-'} | ${i.name || ''}`).join('\n');
+        ingredientsPromise = translateText(packed, targetLang, sourceLang).then(translatedPacked => {
+          const lines = translatedPacked.split('\n');
+          return ings.map((orig, idx) => {
+            const line = lines[idx] || '';
+            const parts = line.split('|');
+            if (parts.length >= 2) {
+              const tUnit = parts[0].trim();
+              const tName = parts.slice(1).join('|').trim();
+              return {
+                amount: orig.amount,
+                unit: orig.unit ? (tUnit === '-' ? orig.unit : tUnit) : '',
+                name: tName || orig.name
+              };
+            }
+            return orig;
+          });
+        });
+      } else {
+        ingredientsPromise = Promise.resolve([]);
+      }
+
+      // 3. Elkészítés lépéseinek fordítása
+      const instructionsPromise = translateText(recipe.instructions, targetLang, sourceLang);
+
+      const [translatedTitle, translatedIngredients, translatedInstructions] = await Promise.all([
+        titlePromise,
+        ingredientsPromise,
+        instructionsPromise
+      ]);
+
+      return {
+        ...recipe,
+        title: translatedTitle,
+        ingredients: translatedIngredients,
+        instructions: translatedInstructions
+      };
+    }
+
+    // Kártyák címeinek háttérben történő fordítása
+    async function translateCardTitlesInBackground() {
+      let updated = false;
+      for (const r of recipes) {
+        if (!r.title) continue;
+        const sourceLang = detectRecipeSourceLang(r);
+        if (sourceLang === currentLang) continue;
+
+        const cacheKey = `${currentLang}::${sourceLang}::${r.title.trim()}`;
+        if (!translationCache[cacheKey]) {
+          const res = await translateText(r.title, currentLang, sourceLang);
+          if (res !== r.title) updated = true;
+        }
+      }
+      if (updated) renderRecipes();
+    }
+
+    // Translations (UI)
     const i18n = {
       hu: {
         title: "Családi Recepttár",
@@ -368,6 +588,9 @@
         instructionsLabel: "Elkészítés",
         editBtn: "Szerkesztés",
         deleteBtn: "Törlés",
+        translating: "Recept fordítása...",
+        showOriginal: "Eredeti szöveg mutatása",
+        showTranslated: "Fordítás mutatása",
         modalNewTitle: "Új recept hozzáadása",
         modalEditTitle: "Recept szerkesztése",
         lblTitle: "Recept neve *",
@@ -413,6 +636,9 @@
         instructionsLabel: "Instructions",
         editBtn: "Edit",
         deleteBtn: "Delete",
+        translating: "Translating recipe...",
+        showOriginal: "Show original text",
+        showTranslated: "Show translation",
         modalNewTitle: "Add New Recipe",
         modalEditTitle: "Edit Recipe",
         lblTitle: "Recipe Name *",
@@ -458,6 +684,9 @@
         instructionsLabel: "Modo de Preparo",
         editBtn: "Editar",
         deleteBtn: "Excluir",
+        translating: "Traduzindo receita...",
+        showOriginal: "Mostrar texto original",
+        showTranslated: "Mostrar tradução",
         modalNewTitle: "Adicionar Nova Receita",
         modalEditTitle: "Editar Receita",
         lblTitle: "Nome da Receita *",
@@ -496,13 +725,9 @@
       other: "https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=800&q=80"
     };
 
-    // Initialize Auth & Firestore Listener
     async function initApp() {
       applyLanguage();
-      // Közvetlen feliratkozás a 'recipes' gyűjteményre (Teszt módú Firestore-hoz azonnal működik)
       subscribeToRecipes();
-
-      // Névtelen hitelesítés a háttérben (ha engedélyezve van a Firebase Authentication alatt)
       try {
         await signInAnonymously(auth);
       } catch (err) {
@@ -529,6 +754,7 @@
 
         document.getElementById('loading-state').classList.add('hidden');
         renderRecipes();
+        translateCardTitlesInBackground();
       }, (error) => {
         console.error("Firestore read error:", error);
         const dot = document.getElementById('sync-dot');
@@ -540,12 +766,18 @@
       });
     }
 
-    // Language Switching
     window.setLanguage = (lang) => {
       currentLang = lang;
+      showOriginalMode = false;
       localStorage.setItem('recepttar_lang', lang);
       applyLanguage();
       renderRecipes();
+      translateCardTitlesInBackground();
+      if (activeRecipeId) openDetailModal(activeRecipeId);
+    };
+
+    window.toggleOriginalText = () => {
+      showOriginalMode = !showOriginalMode;
       if (activeRecipeId) openDetailModal(activeRecipeId);
     };
 
@@ -572,6 +804,7 @@
       document.getElementById('label-instructions').innerHTML = `<i class="fa-solid fa-list-ol text-orange-600"></i> ${t.instructionsLabel}`;
       document.getElementById('btn-edit-label').textContent = t.editBtn;
       document.getElementById('btn-delete-label').textContent = t.deleteBtn;
+      document.getElementById('detail-translating-text').textContent = t.translating;
       document.getElementById('lbl-title').textContent = t.lblTitle;
       document.getElementById('lbl-author').textContent = t.lblAuthor;
       document.getElementById('lbl-category').textContent = t.lblCategory;
@@ -612,6 +845,13 @@
       renderRecipes();
     };
 
+    function getCachedCardTitle(recipe) {
+      const sourceLang = detectRecipeSourceLang(recipe);
+      if (sourceLang === currentLang) return recipe.title;
+      const cacheKey = `${currentLang}::${sourceLang}::${(recipe.title || '').trim()}`;
+      return translationCache[cacheKey] || recipe.title;
+    }
+
     window.renderRecipes = () => {
       const query = document.getElementById('search-input').value.toLowerCase().trim();
       const grid = document.getElementById('recipes-grid');
@@ -620,9 +860,12 @@
 
       const filtered = recipes.filter(r => {
         const matchesCat = selectedCategory === 'all' || r.category === selectedCategory;
-        const ingText = (r.ingredients || []).map(i => i.name).join(' ').toLowerCase();
+        const displayTitle = getCachedCardTitle(r);
+        const ingText = (r.ingredients || []).map(i => i.name || '').join(' ').toLowerCase();
+
         const matchesQuery = !query ||
           (r.title || '').toLowerCase().includes(query) ||
+          (displayTitle || '').toLowerCase().includes(query) ||
           (r.author || '').toLowerCase().includes(query) ||
           ingText.includes(query);
         return matchesCat && matchesQuery;
@@ -640,15 +883,16 @@
       grid.innerHTML = filtered.map(r => {
         const img = r.photo || defaultImages[r.category] || defaultImages.other;
         const catLabel = t.categories[r.category] || t.categories.other;
+        const displayTitle = getCachedCardTitle(r);
         return `
           <div onclick="openDetailModal('${r.id}')" class="recipe-card bg-white rounded-2xl border border-stone-200/90 overflow-hidden cursor-pointer flex flex-col">
             <div class="relative h-44 bg-stone-100 overflow-hidden">
-              <img src="${img}" alt="${escapeHtml(r.title)}" class="w-full h-full object-cover">
+              <img src="${img}" alt="${escapeHtml(displayTitle)}" class="w-full h-full object-cover">
               <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/90 text-stone-800 backdrop-blur-xs shadow-xs">${catLabel}</span>
             </div>
             <div class="p-4 flex-1 flex flex-col justify-between">
               <div>
-                <h3 class="font-bold text-base text-stone-900 line-clamp-1 mb-1">${escapeHtml(r.title)}</h3>
+                <h3 class="font-bold text-base text-stone-900 line-clamp-1 mb-1">${escapeHtml(displayTitle)}</h3>
                 <p class="text-xs text-stone-500 flex items-center gap-1.5 mb-3">
                   <i class="fa-solid fa-user text-orange-500/80"></i>
                   <span>${escapeHtml(r.author || 'Család')}</span>
@@ -664,15 +908,21 @@
       }).join('');
     };
 
-    // Detail Modal & Portion Scaling
-    window.openDetailModal = (id) => {
+    // Detail Modal & Automatic Translation
+    let currentDisplayedRecipe = null;
+
+    window.openDetailModal = async (id) => {
       const r = recipes.find(item => item.id === id);
       if (!r) return;
       activeRecipeId = id;
       basePortions = Number(r.portions) || 4;
       currentPortions = basePortions;
+      currentDisplayedRecipe = r;
 
       const t = i18n[currentLang];
+      const sourceLang = detectRecipeSourceLang(r);
+      const needsTranslation = sourceLang !== currentLang;
+
       document.getElementById('detail-img').src = r.photo || defaultImages[r.category] || defaultImages.other;
       document.getElementById('detail-category').textContent = t.categories[r.category] || t.categories.other;
       document.getElementById('detail-time').innerHTML = `<i class="fa-regular fa-clock mr-1"></i> ${r.time || 30} ${t.minUnit}`;
@@ -680,14 +930,38 @@
       document.getElementById('detail-author').textContent = r.author || 'Család';
       document.getElementById('portion-input').value = currentPortions;
       document.getElementById('detail-instructions').textContent = r.instructions || '';
-
       renderScaledIngredients(r);
+
+      const toggleBtn = document.getElementById('btn-toggle-original');
+      if (needsTranslation) {
+        toggleBtn.classList.remove('hidden');
+        toggleBtn.textContent = showOriginalMode ? t.showTranslated : t.showOriginal;
+      } else {
+        toggleBtn.classList.add('hidden');
+      }
+
       document.getElementById('detail-modal').classList.remove('hidden');
+
+      if (!showOriginalMode && needsTranslation) {
+        const badge = document.getElementById('detail-translating-badge');
+        badge.classList.remove('hidden');
+        const translated = await getTranslatedRecipe(r, currentLang);
+        badge.classList.add('hidden');
+
+        if (activeRecipeId === id && !showOriginalMode) {
+          currentDisplayedRecipe = translated;
+          document.getElementById('detail-title').textContent = translated.title;
+          document.getElementById('detail-instructions').textContent = translated.instructions || '';
+          renderScaledIngredients(translated);
+        }
+      }
     };
 
     window.closeDetailModal = () => {
       document.getElementById('detail-modal').classList.add('hidden');
       activeRecipeId = null;
+      currentDisplayedRecipe = null;
+      showOriginalMode = false;
     };
 
     window.changePortions = (delta) => {
@@ -698,10 +972,9 @@
     };
 
     window.updatePortionMultiplier = () => {
-      const r = recipes.find(item => item.id === activeRecipeId);
-      if (!r) return;
+      if (!currentDisplayedRecipe) return;
       currentPortions = Math.max(1, Number(document.getElementById('portion-input').value) || basePortions);
-      renderScaledIngredients(r);
+      renderScaledIngredients(currentDisplayedRecipe);
     };
 
     function renderScaledIngredients(recipe) {
